@@ -1,6 +1,7 @@
 Pillow>=10.1
 requests>=2.31
 qrcode>=7.4
+google-auth>=2.20
 composio>=0.1.0
 composio-openai-agents>=0.1.0
 openai-agents>=0.1.0

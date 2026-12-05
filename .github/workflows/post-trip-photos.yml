@@ -60,6 +60,9 @@ jobs:
           INSTAGRAM_USER_ID: ${{ secrets.INSTAGRAM_USER_ID }}
           TRIP_PHOTO_SPREADSHEET_ID: ${{ secrets.TRIP_PHOTO_SPREADSHEET_ID }}
           TRIP_PHOTO_SHEET_NAME: Sheet1
+          # JVTO's own Google project, so the sheet is not read against the
+          # quota Composio shares across its customers.
+          GOOGLE_SHEETS_CREDENTIALS_JSON: ${{ secrets.GOOGLE_SHEETS_CREDENTIALS_JSON }}
           # Set from the studio panel, not edited here: the operator changes
           # the cadence far more often than anyone touches this file, and a
           # value hardcoded in the workflow can only be changed by a commit.

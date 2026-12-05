@@ -7,6 +7,8 @@ from typing import Any
 
 import requests
 
+from .google_sheets import GoogleSheets
+
 EXECUTE_URL = 'https://backend.composio.dev/api/v3/tools/execute/'
 
 COL_NO = 0
@@ -261,27 +263,38 @@ def days_since_last_upload(rows: list[TripRow], now: datetime) -> int | None:
     return (now.astimezone(WIB).date() - max(timestamps).astimezone(WIB).date()).days
 
 
-# Composio's Google connection shares one per-minute quota with its other
-# customers, so a refusal usually clears within the next window.
+# A per-minute quota refusal usually clears within the next window.
 QUOTA_RETRY_SECONDS = (5, 20, 65)
 
 
 class SheetQueue:
     """Reads the trip photo queue and marks rows posted.
 
-    Only BATCH_GET and BATCH_UPDATE are used - GOOGLESHEETS_VALUES_UPDATE is
-    listed by the Composio CLI's local definitions but the backend rejects it
-    with Tool_ToolNotFound.
+    Goes straight to Google when a service account is supplied, and through
+    Composio otherwise. Only BATCH_GET and BATCH_UPDATE are used on the
+    Composio route - GOOGLESHEETS_VALUES_UPDATE is listed by the Composio CLI's
+    local definitions but the backend rejects it with Tool_ToolNotFound.
     """
 
-    def __init__(self, api_key: str, user_id: str, spreadsheet_id: str, sheet_name: str = 'Sheet1') -> None:
+    def __init__(self, api_key: str, user_id: str, spreadsheet_id: str, sheet_name: str = 'Sheet1',
+                 google: GoogleSheets | None = None) -> None:
         self.api_key = api_key
         self.user_id = user_id
         self.spreadsheet_id = spreadsheet_id
         self.sheet_name = sheet_name
+        self.google = google
+
+    def _with_quota_retry(self, call):
+        for wait in (*QUOTA_RETRY_SECONDS, None):
+            try:
+                return call()
+            except RuntimeError as exc:
+                if wait is None or '[429]' not in str(exc):
+                    raise
+                time.sleep(wait)
 
     def _execute(self, slug: str, arguments: dict[str, Any]) -> dict[str, Any]:
-        for wait in (*QUOTA_RETRY_SECONDS, None):
+        def call() -> dict[str, Any]:
             response = requests.post(
                 EXECUTE_URL + slug,
                 headers={'x-api-key': self.api_key, 'Content-Type': 'application/json'},
@@ -291,15 +304,22 @@ class SheetQueue:
             response.raise_for_status()
             body = response.json()
 
-            if body.get('successful') is True:
-                break
-            if wait is None or '[429]' not in str(body.get('error')):
+            if body.get('successful') is not True:
                 raise RuntimeError(f"Composio {slug} failed: {body.get('error')}")
-            time.sleep(wait)
 
-        return body.get('data') or {}
+            return body.get('data') or {}
+
+        return self._with_quota_retry(call)
+
+    def _a1(self, cells: str) -> str:
+        name = self.sheet_name.replace("'", "''")
+        return f"'{name}'!{cells}"
 
     def fetch_rows(self) -> list[TripRow]:
+        if self.google:
+            cells = self._a1(f'A{FIRST_DATA_ROW}:O')
+            return rows_from_values(self._with_quota_retry(lambda: self.google.read(self.spreadsheet_id, cells)))
+
         data = self._execute('GOOGLESHEETS_BATCH_GET', {
             'spreadsheet_id': self.spreadsheet_id,
             'ranges': [f'{self.sheet_name}!A{FIRST_DATA_ROW}:O'],
@@ -314,11 +334,18 @@ class SheetQueue:
 
     def mark_uploaded(self, row: TripRow, when: datetime, platform: str = 'instagram') -> None:
         cell = UPLOADED_CELL[platform]
+        values = [['TRUE', when.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')]]
+
+        if self.google:
+            # The flag and its timestamp sit in adjacent columns.
+            cells = self._a1(f'{cell}{row.row_number}:{chr(ord(cell) + 1)}{row.row_number}')
+            self._with_quota_retry(lambda: self.google.write(self.spreadsheet_id, cells, values))
+            return
 
         self._execute('GOOGLESHEETS_BATCH_UPDATE', {
             'spreadsheet_id': self.spreadsheet_id,
             'sheet_name': self.sheet_name,
             'first_cell_location': f'{cell}{row.row_number}',
             'valueInputOption': 'RAW',
-            'values': [['TRUE', when.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')]],
+            'values': values,
         })

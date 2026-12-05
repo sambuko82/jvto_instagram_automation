@@ -75,11 +75,18 @@ def run_post_trip(settings, force: bool, queue=None, publisher=None, fb_publishe
         return 1
 
     if queue is None:
+        google = None
+        if settings.google_sheets_credentials_json:
+            from .google_sheets import GoogleSheets
+
+            google = GoogleSheets(settings.google_sheets_credentials_json)
+        print(f"Sheet access: {'Google Sheets API (service account)' if google else 'Composio'}")
         queue = SheetQueue(
             settings.composio_api_key,
             settings.composio_user_id or 'jvto_automation',
             settings.trip_photo_spreadsheet_id,
             settings.trip_photo_sheet_name,
+            google=google,
         )
 
     rows = queue.fetch_rows()

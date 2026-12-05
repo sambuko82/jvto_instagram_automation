@@ -24,6 +24,9 @@ class Settings:
     google_maps_profile_url: str = 'https://g.page/r/Cf9pQvQqZvQZEBM/review'
     trip_photo_spreadsheet_id: str | None = None
     trip_photo_sheet_name: str = 'Sheet1'
+    # The service account key itself, not a path: GitHub Actions hands secrets
+    # over as environment values. Unset, the sheet is reached through Composio.
+    google_sheets_credentials_json: str | None = None
     trip_post_interval_days: int = 4
     # Chosen by name, never by position: the connection administers five Pages
     # and the first one listed is not this business.
@@ -67,6 +70,7 @@ def load_settings() -> Settings:
         google_maps_profile_url=os.getenv('JVTO_GOOGLE_MAPS_PROFILE_URL') or 'https://g.page/r/Cf9pQvQqZvQZEBM/review',
         trip_photo_spreadsheet_id=os.getenv('TRIP_PHOTO_SPREADSHEET_ID') or None,
         trip_photo_sheet_name=os.getenv('TRIP_PHOTO_SHEET_NAME', 'Sheet1'),
+        google_sheets_credentials_json=os.getenv('GOOGLE_SHEETS_CREDENTIALS_JSON') or None,
         trip_post_interval_days=int(os.getenv('TRIP_POST_INTERVAL_DAYS') or '4'),
         facebook_page_name=os.getenv('FACEBOOK_PAGE_NAME') or 'Java Volcano Tour Operator',
     )
