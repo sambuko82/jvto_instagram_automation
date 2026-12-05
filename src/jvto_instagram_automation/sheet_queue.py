@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -260,6 +261,11 @@ def days_since_last_upload(rows: list[TripRow], now: datetime) -> int | None:
     return (now.astimezone(WIB).date() - max(timestamps).astimezone(WIB).date()).days
 
 
+# Composio's Google connection shares one per-minute quota with its other
+# customers, so a refusal usually clears within the next window.
+QUOTA_RETRY_SECONDS = (5, 20, 65)
+
+
 class SheetQueue:
     """Reads the trip photo queue and marks rows posted.
 
@@ -275,17 +281,21 @@ class SheetQueue:
         self.sheet_name = sheet_name
 
     def _execute(self, slug: str, arguments: dict[str, Any]) -> dict[str, Any]:
-        response = requests.post(
-            EXECUTE_URL + slug,
-            headers={'x-api-key': self.api_key, 'Content-Type': 'application/json'},
-            json={'user_id': self.user_id, 'arguments': arguments},
-            timeout=60,
-        )
-        response.raise_for_status()
-        body = response.json()
+        for wait in (*QUOTA_RETRY_SECONDS, None):
+            response = requests.post(
+                EXECUTE_URL + slug,
+                headers={'x-api-key': self.api_key, 'Content-Type': 'application/json'},
+                json={'user_id': self.user_id, 'arguments': arguments},
+                timeout=60,
+            )
+            response.raise_for_status()
+            body = response.json()
 
-        if body.get('successful') is not True:
-            raise RuntimeError(f"Composio {slug} failed: {body.get('error')}")
+            if body.get('successful') is True:
+                break
+            if wait is None or '[429]' not in str(body.get('error')):
+                raise RuntimeError(f"Composio {slug} failed: {body.get('error')}")
+            time.sleep(wait)
 
         return body.get('data') or {}
 

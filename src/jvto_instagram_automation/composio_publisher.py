@@ -453,8 +453,12 @@ class ComposioPublisher:
             data = response.data if isinstance(response.data, dict) else {}
 
             if 'id' not in data:
-                message = (data.get('error') or {}).get('message', str(data))
-                raise RuntimeError(message)
+                error = data.get('error') or {}
+                message = error.get('message', str(data))
+                # For a refused collaborator `message` is only "Invalid user
+                # id"; the reason, and which handle, are in the user_* fields.
+                detail = ' '.join(filter(None, (error.get('error_user_title'), error.get('error_user_msg'))))
+                raise RuntimeError(f'{message}: {detail}' if detail else message)
 
             return data
 

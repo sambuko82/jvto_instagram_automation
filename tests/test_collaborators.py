@@ -74,3 +74,24 @@ def test_all_good_handles_cost_no_extra_calls(monkeypatch):
     assert rejected == []
     # One call, not one per handle: probing is only for the failure path.
     assert proxy.calls == [['a', 'b']]
+
+
+def test_metas_real_refusal_shape_is_recognised(monkeypatch):
+    """Meta says only 'Invalid user id' in `message`; the reason is in the title."""
+    p, proxy = _publisher(monkeypatch, good={'taufik'})
+    accept = proxy.proxy
+
+    def real_shape(**kwargs):
+        r = accept(**kwargs)
+        if 'error' in r.data:
+            r.data = {'error': {'message': 'Invalid user id', 'code': 110, 'error_user_title': REJECTED}}
+        return r
+
+    client = type('Client', (), {'tools': type('Tools', (), {'proxy': staticmethod(real_shape)})()})()
+    monkeypatch.setattr(composio, 'Composio', lambda api_key=None: type('C', (), {'client': client})())
+
+    container, rejected = p._create_carousel_container('ig-1', 'cap', ['c1', 'c2'], ['frdyska', 'taufik'])
+
+    assert container['id'] == 'container-1'
+    assert rejected == ['frdyska']
+    assert proxy.calls[-1] == ['taufik']
